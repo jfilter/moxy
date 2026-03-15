@@ -25,14 +25,14 @@ export default function moxy(config?: {
   const app = express()
 
   let server: Server
-  let mocks: Mock[] = []
+  const mocks = new Map<string, Mock>()
   let requestLog: LoggedRequest[] = []
 
+  const mockKey = (method: string, path: string) =>
+    `${method.toLowerCase()}:${path}`
+
   function findMock(path: string, method: string): Mock | null {
-    const mock = mocks.find(
-      (m) => m.path === path && m.method === method.toLowerCase()
-    )
-    return mock || null
+    return mocks.get(mockKey(method, path)) ?? null
   }
 
   app.use(bodyParser.json())
@@ -180,11 +180,11 @@ export default function moxy(config?: {
       })
     },
     mocks: <ResData>(path?: string): Mock<ResData>[] => {
-      let myMocks = mocks as Mock<ResData>[]
+      const allMocks = [...mocks.values()] as Mock<ResData>[]
       if (path) {
-        myMocks = myMocks.filter((mock) => mock.path === path)
+        return allMocks.filter((mock) => mock.path === path)
       }
-      return myMocks
+      return allMocks
     },
     log: <ReqData, ResData>(path?: string, method?: HTTPMethod) => {
       let log = requestLog as LoggedRequest<ReqData, ResData>[]
@@ -204,15 +204,7 @@ export default function moxy(config?: {
       method: HTTPMethod = 'get',
       response: MockResponseSetter<ResData> = {}
     ) => {
-      const existingMock = findMock(path, method)
-
-      if (existingMock) {
-        // Remove existing mock
-        mocks = mocks.filter((m) => m !== existingMock)
-      }
-
-      // Add new mock
-      mocks.push({
+      mocks.set(mockKey(method, path), {
         method,
         path,
         response: {
@@ -229,12 +221,15 @@ export default function moxy(config?: {
     },
     removeMock: (path?: string, method?: HTTPMethod) => {
       if (path && method) {
-        const existingMock = findMock(path, method)
-        mocks = mocks.filter((mock) => mock !== existingMock)
+        mocks.delete(mockKey(method, path))
       } else if (path) {
-        mocks = mocks.filter((mock) => mock.path !== path)
+        for (const key of mocks.keys()) {
+          if (key.endsWith(`:${path}`)) {
+            mocks.delete(key)
+          }
+        }
       } else {
-        mocks = []
+        mocks.clear()
       }
     },
   }
